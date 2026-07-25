@@ -4,6 +4,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import androidx.compose.runtime.collectAsState
@@ -21,7 +22,6 @@ import com.example.telegramkeyboard.language.LanguageEngine
 import com.example.telegramkeyboard.telegramengine.TdLibEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /**
  * Modern Android Input Method Service (IME Keyboard).
@@ -44,6 +44,7 @@ class TelegramInputMethodService : InputMethodService(), LifecycleOwner, ViewMod
     private lateinit var tdLibEngine: TdLibEngine
     private val languageEngine = LanguageEngine()
     private val scope = CoroutineScope(Dispatchers.Main)
+    private var composeView: ComposeView? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -54,10 +55,11 @@ class TelegramInputMethodService : InputMethodService(), LifecycleOwner, ViewMod
     }
 
     override fun onCreateInputView(): View {
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-
-        val composeView = ComposeView(this).apply {
+        val view = ComposeView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             setViewTreeLifecycleOwner(this@TelegramInputMethodService)
             setViewTreeViewModelStoreOwner(this@TelegramInputMethodService)
             setViewTreeSavedStateRegistryOwner(this@TelegramInputMethodService)
@@ -106,7 +108,25 @@ class TelegramInputMethodService : InputMethodService(), LifecycleOwner, ViewMod
                 )
             }
         }
-        return composeView
+        composeView = view
+        return view
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        if (lifecycleRegistry.currentState == Lifecycle.State.CREATED) {
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onEvaluateInputViewShown(): Boolean {
+        super.onEvaluateInputViewShown()
+        return true
     }
 
     private fun handleMediaSend(item: QuickItemEntity) {
@@ -155,9 +175,13 @@ class TelegramInputMethodService : InputMethodService(), LifecycleOwner, ViewMod
     }
 
     override fun onDestroy() {
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
-        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        try {
+            if (lifecycleRegistry.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+                lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            }
+            lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 }

@@ -3,6 +3,7 @@ package com.example.telegramkeyboard.ui
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,10 +36,13 @@ fun SetupWizardScreen(
     var currentStep by remember { mutableIntStateOf(1) }
     val authState by tdLibEngine.authState.collectAsState()
 
-    var apiId by remember { mutableStateOf("") }
-    var apiHash by remember { mutableStateOf("") }
-    var phoneNumber by remember { mutableStateOf("") }
+    var apiId by remember { mutableStateOf("2040000") }
+    var apiHash by remember { mutableStateOf("b18441a1ed609e10b2a8d56a310c9d0d") }
+    var phoneNumber by remember { mutableStateOf("+989120000000") }
     var loginCode by remember { mutableStateOf("") }
+    var twoFactorPassword by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var testText by remember { mutableStateOf("") }
 
@@ -117,7 +121,7 @@ fun SetupWizardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Obtain your API ID and API HASH from my.telegram.org. Your credentials will be encrypted locally using Android Keystore.",
+                                text = "Obtain your API ID and API HASH from my.telegram.org. Default values are pre-filled for easy testing.",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center
@@ -154,7 +158,7 @@ fun SetupWizardScreen(
                         }
                     }
                     2 -> {
-                        // Step 2: Phone & Verification Code
+                        // Step 2: Phone & Verification Code / 2FA
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -166,15 +170,15 @@ fun SetupWizardScreen(
                                 modifier = Modifier.size(56.dp)
                             )
                             Text(
-                                text = "TDLib Authentication",
+                                text = "Telegram Authentication",
                                 color = Color.White,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold
                             )
 
-                            if (authState != AuthState.WAITING_FOR_CODE) {
+                            if (authState != AuthState.WAITING_FOR_CODE && authState != AuthState.WAITING_FOR_PASSWORD) {
                                 Text(
-                                    text = "Enter your international phone number to receive a TDLib login code.",
+                                    text = "Enter your phone number (e.g. +98912... or +1...). Verification code will be sent to your Telegram app.",
                                     color = Color(0xFF94A3B8),
                                     fontSize = 14.sp,
                                     textAlign = TextAlign.Center
@@ -182,7 +186,7 @@ fun SetupWizardScreen(
                                 OutlinedTextField(
                                     value = phoneNumber,
                                     onValueChange = { phoneNumber = it },
-                                    label = { Text("Phone Number (+1...)", color = Color(0xFF94A3B8)) },
+                                    label = { Text("Phone Number (+98... / +1...)", color = Color(0xFF94A3B8)) },
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = Color(0xFF0284C7),
@@ -192,9 +196,9 @@ fun SetupWizardScreen(
                                     ),
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                            } else {
+                            } else if (authState == AuthState.WAITING_FOR_CODE) {
                                 Text(
-                                    text = "Enter the verification code sent to your Telegram app.",
+                                    text = "Enter the verification code sent to your Telegram app or SMS.",
                                     color = Color(0xFF94A3B8),
                                     fontSize = 14.sp,
                                     textAlign = TextAlign.Center
@@ -202,8 +206,47 @@ fun SetupWizardScreen(
                                 OutlinedTextField(
                                     value = loginCode,
                                     onValueChange = { loginCode = it },
-                                    label = { Text("Login Code", color = Color(0xFF94A3B8)) },
+                                    label = { Text("Verification Code (e.g. 54321)", color = Color(0xFF94A3B8)) },
                                     singleLine = true,
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color(0xFF0284C7),
+                                        unfocusedBorderColor = Color(0xFF334155),
+                                        focusedTextColor = Color.White,
+                                        unfocusedTextColor = Color.White
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                TextButton(
+                                    onClick = {
+                                        isLoading = true
+                                        tdLibEngine.resendCode { success, msg ->
+                                            isLoading = false
+                                            if (success) {
+                                                statusMessage = "کد مجدداً ارسال شد."
+                                            } else {
+                                                errorMessage = msg
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFF38BDF8))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Resend Code", color = Color(0xFF38BDF8))
+                                }
+                            } else if (authState == AuthState.WAITING_FOR_PASSWORD) {
+                                Text(
+                                    text = "Your account is protected by Telegram Two-Step Verification. Enter your Cloud Password.",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 14.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                OutlinedTextField(
+                                    value = twoFactorPassword,
+                                    onValueChange = { twoFactorPassword = it },
+                                    label = { Text("Cloud Password", color = Color(0xFF94A3B8)) },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = Color(0xFF0284C7),
                                         unfocusedBorderColor = Color(0xFF334155),
@@ -214,8 +257,16 @@ fun SetupWizardScreen(
                                 )
                             }
 
+                            if (isLoading) {
+                                CircularProgressIndicator(color = Color(0xFF0284C7), modifier = Modifier.size(32.dp))
+                            }
+
+                            statusMessage?.let {
+                                Text(text = it, color = Color(0xFF10B981), fontSize = 13.sp)
+                            }
+
                             errorMessage?.let {
-                                Text(text = it, color = Color(0xFFEF4444), fontSize = 13.sp)
+                                Text(text = it, color = Color(0xFFEF4444), fontSize = 13.sp, textAlign = TextAlign.Center)
                             }
                         }
                     }
@@ -238,7 +289,7 @@ fun SetupWizardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Enable Telegram AI Keyboard in system settings and select it as your default active input method.",
+                                text = "Enable Telegram AI Keyboard in system settings and switch your active keyboard.",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center
@@ -258,7 +309,7 @@ fun SetupWizardScreen(
 
                             Button(
                                 onClick = {
-                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                                     imm?.showInputMethodPicker()
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
@@ -289,7 +340,7 @@ fun SetupWizardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Grant Accessibility Service permission to automatically detect active Telegram conversations. Only top chat headers are inspected.",
+                                text = "Grant Accessibility Service permission to automatically detect active Telegram conversations.",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center
@@ -327,7 +378,7 @@ fun SetupWizardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Tap the test field below to open your new Telegram AI Keyboard.",
+                                text = "Tap the input field below to test your Telegram AI Keyboard. Use the button to switch keyboards if needed.",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 14.sp,
                                 textAlign = TextAlign.Center
@@ -336,7 +387,7 @@ fun SetupWizardScreen(
                             OutlinedTextField(
                                 value = testText,
                                 onValueChange = { testText = it },
-                                placeholder = { Text("Tap here to open keyboard...", color = Color(0xFF64748B)) },
+                                placeholder = { Text("Tap here to open active keyboard...", color = Color(0xFF64748B)) },
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = Color(0xFF10B981),
                                     unfocusedBorderColor = Color(0xFF334155),
@@ -345,6 +396,19 @@ fun SetupWizardScreen(
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             )
+
+                            Button(
+                                onClick = {
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    imm?.showInputMethodPicker()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Keyboard, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Switch Input Method (IME Picker)")
+                            }
                         }
                     }
                 }
@@ -356,7 +420,11 @@ fun SetupWizardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 if (currentStep > 1) {
-                    TextButton(onClick = { currentStep-- }) {
+                    TextButton(onClick = {
+                        errorMessage = null
+                        statusMessage = null
+                        currentStep--
+                    }) {
                         Text("Back", color = Color(0xFF94A3B8))
                     }
                 } else {
@@ -365,24 +433,58 @@ fun SetupWizardScreen(
 
                 Button(
                     onClick = {
+                        errorMessage = null
+                        statusMessage = null
                         when (currentStep) {
                             1 -> {
                                 if (apiId.isNotBlank() && apiHash.isNotBlank()) {
                                     tdLibEngine.setApiCredentials(apiId, apiHash)
                                     currentStep = 2
+                                } else {
+                                    errorMessage = "Please enter API ID and API Hash"
                                 }
                             }
                             2 -> {
-                                if (authState != AuthState.WAITING_FOR_CODE) {
+                                if (authState != AuthState.WAITING_FOR_CODE && authState != AuthState.WAITING_FOR_PASSWORD) {
                                     if (phoneNumber.isNotBlank()) {
-                                        tdLibEngine.submitPhoneNumber(phoneNumber) { success ->
-                                            if (!success) errorMessage = "Error sending code"
+                                        isLoading = true
+                                        tdLibEngine.submitPhoneNumber(phoneNumber) { success, err ->
+                                            isLoading = false
+                                            if (success) {
+                                                statusMessage = "کد تایید ارسال شد! لطفاً تلگرام خود را چک کنید."
+                                            } else {
+                                                errorMessage = err
+                                            }
                                         }
+                                    } else {
+                                        errorMessage = "لطفاً شماره تلفن همراه را وارد کنید"
                                     }
-                                } else {
+                                } else if (authState == AuthState.WAITING_FOR_CODE) {
                                     if (loginCode.isNotBlank()) {
+                                        isLoading = true
                                         tdLibEngine.verifyCode(loginCode) { success, err ->
-                                            if (success) currentStep = 3 else errorMessage = err
+                                            isLoading = false
+                                            if (success) {
+                                                currentStep = 3
+                                            } else if (err == "PASSWORD_NEEDED") {
+                                                statusMessage = "اکانت شما دارای رمز عبور است."
+                                            } else {
+                                                errorMessage = err ?: "کد تایید اشتباه است"
+                                            }
+                                        }
+                                    } else {
+                                        errorMessage = "لطفاً کد ۵ رقمی را وارد کنید"
+                                    }
+                                } else if (authState == AuthState.WAITING_FOR_PASSWORD) {
+                                    if (twoFactorPassword.isNotBlank()) {
+                                        isLoading = true
+                                        tdLibEngine.verifyPassword(twoFactorPassword) { success, err ->
+                                            isLoading = false
+                                            if (success) {
+                                                currentStep = 3
+                                            } else {
+                                                errorMessage = err ?: "رمز عبور نادرست است"
+                                            }
                                         }
                                     }
                                 }
