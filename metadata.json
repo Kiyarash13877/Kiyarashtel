@@ -1,0 +1,6 @@
+{
+  "name": "Telegram AI Keyboard",
+  "description": "A premium Android IME keyboard integrated with Telegram TDLib, smart quick panel, voice/video effects, chat detection, and multi-language support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
